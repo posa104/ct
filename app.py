@@ -853,40 +853,37 @@ def main():
 
 
 # ------------------------------------------------------------------------ Streamlit website
-# This section adapts the original Pygame artwork for a browser. The original
-# drawing/animation functions above are retained; the photos are uploaded as JPGs.
+# Automatically loads 1.jpg, 2.jpg and 3.jpg from the same GitHub folder.
+# Visitors do not need to upload anything.
 import base64 as _base64
 import tempfile as _tempfile
 from io import BytesIO as _BytesIO
 import streamlit as st
 import streamlit.components.v1 as components
 
-st.set_page_config(page_title="Orange Cat Christmas Room", page_icon="🐈", layout="wide")
+st.set_page_config(page_title="Orange Cat Christmas Room", page_icon="🐈", layout="wide", initial_sidebar_state="collapsed")
 st.title("🐈 Orange Cat Christmas Room")
 st.caption("Click any picture frame to see the original photo in full size.")
-st.markdown("Upload the three JPG photos below. Photo 2 goes on top, photo 1 in the middle, and photo 3 at the bottom.")
 
-c1, c2, c3 = st.columns(3)
-with c1:
-    photo2 = st.file_uploader("Top frame — 2.jpg", type=["jpg", "jpeg"], key="photo2")
-with c2:
-    photo1 = st.file_uploader("Middle frame — 1.jpg", type=["jpg", "jpeg"], key="photo1")
-with c3:
-    photo3 = st.file_uploader("Bottom frame — 3.jpg", type=["jpg", "jpeg"], key="photo3")
-
-if not all((photo1, photo2, photo3)):
-    st.info("Please upload 1.jpg, 2.jpg and 3.jpg to display the complete room.")
+_ROOT = Path(__file__).resolve().parent
+_PHOTO_PATHS = {name: _ROOT / f"{name}.jpg" for name in ("1", "2", "3")}
+_missing = [f"{name}.jpg" for name, path in _PHOTO_PATHS.items() if not path.is_file()]
+if _missing:
+    st.error("The website cannot find these JPG files: " + ", ".join(_missing))
+    st.write("Put app.py, 1.jpg, 2.jpg and 3.jpg together in the same GitHub folder.")
     st.stop()
+
+# Original JPEG bytes are retained for sharp enlarged photos.
+_photo_bytes = [_PHOTO_PATHS[name].read_bytes() for name in ("1", "2", "3")]
 
 @st.cache_data(show_spinner="Preparing your animated Christmas room…")
 def _render_room(p1: bytes, p2: bytes, p3: bytes) -> bytes:
     import numpy as np
     from PIL import Image
-    with _tempfile.TemporaryDirectory() as folder:
-        folder = Path(folder)
-        (folder / "1.jpg").write_bytes(p1)
-        (folder / "2.jpg").write_bytes(p2)
-        (folder / "3.jpg").write_bytes(p3)
+    with _tempfile.TemporaryDirectory() as folder_name:
+        folder = Path(folder_name)
+        for name, raw in zip(("1.jpg", "2.jpg", "3.jpg"), (p1, p2, p3)):
+            (folder / name).write_bytes(raw)
         scene = build_scene(folder)
         particles = ParticlePool(240)
         frames = []
@@ -897,40 +894,50 @@ def _render_room(p1: bytes, p2: bytes, p3: bytes) -> bytes:
             frame = Image.fromarray(np.asarray(pixels, dtype=np.uint8), mode="RGB")
             frame = frame.resize((960, 540), Image.Resampling.NEAREST)
             frames.append(frame.quantize(colors=160, method=Image.Quantize.MEDIANCUT))
-        out = _BytesIO()
-        frames[0].save(out, format="GIF", save_all=True, append_images=frames[1:],
-                       duration=1000 // fps, loop=0, optimize=True, disposal=2)
-        return out.getvalue()
+        output = _BytesIO()
+        frames[0].save(output, format="GIF", save_all=True, append_images=frames[1:], duration=1000 // fps, loop=0, optimize=True, disposal=2)
+        return output.getvalue()
 
 try:
-    gif_bytes = _render_room(photo1.getvalue(), photo2.getvalue(), photo3.getvalue())
+    _gif_bytes = _render_room(*_photo_bytes)
 except Exception as exc:
-    st.error("The room could not be rendered. Please check that all three files are valid JPG images.")
+    st.error("The Christmas room could not be rendered.")
     st.exception(exc)
     st.stop()
 
-def _uri(raw: bytes, mime: str) -> str:
+def _data_uri(raw: bytes, mime: str) -> str:
     return "data:" + mime + ";base64," + _base64.b64encode(raw).decode("ascii")
 
-gif_uri = _uri(gif_bytes, "image/gif")
-photo_uris = [_uri(photo2.getvalue(), "image/jpeg"), _uri(photo1.getvalue(), "image/jpeg"), _uri(photo3.getvalue(), "image/jpeg")]
-html = f'''<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+_gif_uri = _data_uri(_gif_bytes, "image/gif")
+# Top = 2.jpg, middle = 1.jpg, bottom = 3.jpg.
+_photo_uris = [_data_uri(_photo_bytes[i], "image/jpeg") for i in (1, 0, 2)]
+
+_html = f'''<!doctype html>
+<html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-*{{box-sizing:border-box}} html,body{{margin:0;padding:0;background:transparent}}
-.room{{position:relative;width:100%;max-width:1280px;aspect-ratio:16/9;margin:0 auto;overflow:hidden;background:#050509}}
-.scene{{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;image-rendering:pixelated}}
-.frame{{position:absolute;left:86.25%;width:12.5%;height:17.7778%;display:flex;align-items:center;justify-content:center;padding:clamp(3px,.45vw,7px);background:#704020;border:clamp(2px,.42vw,6px) solid #a96b3d;box-shadow:inset 0 0 0 2px #e6b46d,0 2px 8px #0009;cursor:zoom-in}}
-.frame img{{width:100%;height:100%;object-fit:contain;background:#160f0b;display:block}}
-.top{{top:5.5556%}} .middle{{top:28.8889%}} .bottom{{top:52.2222%}}
-.modal{{display:none;position:fixed;z-index:99;inset:0;padding:4vh 4vw;background:rgba(3,4,12,.94);align-items:center;justify-content:center;cursor:zoom-out}}
-.modal.open{{display:flex}} .modal img{{max-width:90vw;max-height:88vh;width:auto;height:auto;object-fit:contain;box-shadow:0 0 0 8px #a96b3d,0 12px 45px #000}}
-.close{{position:absolute;top:14px;right:20px;color:white;font:32px Arial;background:transparent;border:0;cursor:pointer}}
-</style></head><body><div class="room" aria-label="Animated orange cat Christmas room">
-<img class="scene" src="{gif_uri}" alt="Animated Christmas room">
-<button class="frame top" onclick="openPhoto(0)" aria-label="Open top photo"><img src="{photo_uris[0]}" alt="Top photo"></button>
-<button class="frame middle" onclick="openPhoto(1)" aria-label="Open middle photo"><img src="{photo_uris[1]}" alt="Middle photo"></button>
-<button class="frame bottom" onclick="openPhoto(2)" aria-label="Open bottom photo"><img src="{photo_uris[2]}" alt="Bottom photo"></button></div>
+* {{ box-sizing: border-box; }}
+html, body {{ margin: 0; padding: 0; background: transparent; }}
+.room {{ position: relative; width: 100%; max-width: 1280px; aspect-ratio: 16 / 9; margin: 0 auto; overflow: hidden; background: #050509; }}
+.scene {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; image-rendering: pixelated; }}
+.frame {{ position: absolute; left: 86.25%; width: 12.5%; height: 17.7778%; display: flex; align-items: center; justify-content: center; padding: clamp(3px, .45vw, 7px); background: #704020; border: clamp(2px, .42vw, 6px) solid #a96b3d; box-shadow: inset 0 0 0 2px #e6b46d, 0 2px 8px #0009; cursor: zoom-in; }}
+.frame img {{ width: 100%; height: 100%; object-fit: contain; background: #160f0b; display: block; }}
+.top {{ top: 5.5556%; }} .middle {{ top: 28.8889%; }} .bottom {{ top: 52.2222%; }}
+.modal {{ display: none; position: fixed; z-index: 99; inset: 0; padding: 4vh 4vw; background: rgba(3,4,12,.94); align-items: center; justify-content: center; cursor: zoom-out; }}
+.modal.open {{ display: flex; }}
+.modal img {{ max-width: 90vw; max-height: 88vh; width: auto; height: auto; object-fit: contain; box-shadow: 0 0 0 8px #a96b3d, 0 12px 45px #000; }}
+.close {{ position: absolute; top: 14px; right: 20px; color: white; font: 32px Arial; background: transparent; border: 0; cursor: pointer; }}
+</style></head><body>
+<div class="room" aria-label="Animated orange cat Christmas room">
+<img class="scene" src="{_gif_uri}" alt="Animated Christmas room">
+<button class="frame top" onclick="openPhoto(0)" aria-label="Open top photo"><img src="{_photo_uris[0]}" alt="Top photo"></button>
+<button class="frame middle" onclick="openPhoto(1)" aria-label="Open middle photo"><img src="{_photo_uris[1]}" alt="Middle photo"></button>
+<button class="frame bottom" onclick="openPhoto(2)" aria-label="Open bottom photo"><img src="{_photo_uris[2]}" alt="Bottom photo"></button>
+</div>
 <div class="modal" id="viewer" onclick="closePhoto()"><button class="close" onclick="closePhoto();event.stopPropagation()">&times;</button><img id="largePhoto" alt="Enlarged photo"></div>
-<script>const photos={photo_uris!r};function openPhoto(i){{document.getElementById('largePhoto').src=photos[i];document.getElementById('viewer').classList.add('open')}}function closePhoto(){{document.getElementById('viewer').classList.remove('open')}}document.addEventListener('keydown',e=>{{if(e.key==='Escape')closePhoto()}})</script>
-</body></html>'''
-components.html(html, height=740, scrolling=False)
+<script>
+const photos = {_photo_uris!r};
+function openPhoto(i) {{ document.getElementById('largePhoto').src = photos[i]; document.getElementById('viewer').classList.add('open'); }}
+function closePhoto() {{ document.getElementById('viewer').classList.remove('open'); }}
+document.addEventListener('keydown', e => {{ if (e.key === 'Escape') closePhoto(); }});
+</script></body></html>'''
+components.html(_html, height=740, scrolling=False)
