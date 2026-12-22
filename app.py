@@ -862,8 +862,6 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 st.set_page_config(page_title="Orange Cat Christmas Room", page_icon="🐈", layout="wide", initial_sidebar_state="collapsed")
-st.title("🐈 Orange Cat Christmas Room")
-st.caption("Click any picture frame to see the original photo in full size.")
 
 _ROOT = Path(__file__).resolve().parent
 _PHOTO_PATHS = {name: _ROOT / f"{name}.jpg" for name in ("1", "2", "3")}
