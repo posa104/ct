@@ -1,4 +1,4 @@
 streamlit>=1.35
 numpy>=1.26
 Pillow>=10.0
-pygame>=2.5
+pygame-ce==2.5.8
